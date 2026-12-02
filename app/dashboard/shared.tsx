@@ -9,7 +9,7 @@ import {
   UtensilsCrossed, Car, ShoppingBag, HeartPulse, User, Home, Zap, Tv,
   PiggyBank, MoreHorizontal, Briefcase, DollarSign, BarChart2, TrendingUp,
   TrendingDown, Flame, AlertTriangle, MoreVertical, ChevronDown, Calendar, Check, Lightbulb,
-  Archive, ArchiveRestore
+  Archive, ArchiveRestore, Trash2 as Trash
 } from 'lucide-react'
 
 export type Category = 'food' | 'transport' | 'shopping' | 'health' | 'personal' | 'housing' | 'utilities' | 'entertainment' | 'savings' | 'other'
@@ -987,9 +987,10 @@ export function SpendingPaceChart({ thisSeries, lastSeries, daysInMonth }: {
 // ─── Archived budgets: collapsible list with a Restore button ────────────────
 // Archiving only hides a budget (is_archived = true); its history is kept, so it
 // can be brought back with everything intact.
-export function ArchivedPoolsList({ pools, onRestore }: {
+export function ArchivedPoolsList({ pools, onRestore, onDelete }: {
   pools: ExpensePool[]
   onRestore: (id: string) => Promise<void>
+  onDelete?: (pool: ExpensePool) => void
 }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
@@ -1023,6 +1024,12 @@ export function ArchivedPoolsList({ pools, onRestore }: {
                     ? <span className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" />
                     : <><ArchiveRestore size={13} /> Restore</>}
                 </button>
+                {onDelete && (
+                  <button type="button" onClick={() => onDelete(pool)} title="Delete for good" aria-label={`Delete ${pool.title} for good`}
+                    className="w-8 h-8 flex items-center justify-center rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 transition-all shrink-0">
+                    <Trash className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             )
           })}

@@ -12,7 +12,7 @@ import {
   Search, User, Menu, ChevronLeft, ChevronRight, History, CreditCard, Undo2,
   Download, SlidersHorizontal, Eye, EyeOff, Calculator, Users, Settings,
   LayoutGrid, Target, Info, ArrowRight, TrendingUp, TrendingDown, CalendarDays,
-  HandCoins, Lock, Calendar
+  HandCoins, Lock, Calendar, Archive
 } from 'lucide-react'
 import {
   Category, SortOrder, Expense, Income, Budget, SavingsGoal,
@@ -479,9 +479,9 @@ function BillRow({ r, i, isPaid, localExpId, paying, deleting, onPay, onUndo, on
   )
 }
 
-function PoolCard({ stats, selectedMonth, showReserveBadge, onOpen, onLog, onArchive }: {
+function PoolCard({ stats, selectedMonth, showReserveBadge, onOpen, onLog, onArchive, onDelete }: {
   stats: ExpensePoolWithStats; selectedMonth: string; showReserveBadge: boolean
-  onOpen: () => void; onLog: () => void; onArchive: () => void
+  onOpen: () => void; onLog: () => void; onArchive: () => void; onDelete: () => void
 }) {
   const { pool, spent, remaining, pct } = stats
   const over = spent > pool.budget_amount
@@ -515,7 +515,8 @@ function PoolCard({ stats, selectedMonth, showReserveBadge, onOpen, onLog, onArc
         <div className="ml-auto" onClick={e => e.stopPropagation()}>
           <RowMenu items={[
             { label: 'Details', icon: <History size={13} />, onClick: onOpen },
-            { label: 'Archive', icon: <Trash2 size={13} />, onClick: onArchive, danger: true },
+            { label: 'Archive', icon: <Archive size={13} />, onClick: onArchive },
+            { label: 'Delete', icon: <Trash2 size={13} />, onClick: onDelete, danger: true },
           ]} />
         </div>
       </div>
@@ -756,6 +757,7 @@ export interface ExpertViewProps {
   handleArchivePool: (id: string) => void
   archivedPools: ExpensePool[]
   handleRestorePool: (id: string) => Promise<void>
+  setDeletingPool: (pool: ExpensePool) => void
   setOpenSplitBill: (b: SplitBill) => void
   handleDeleteSplitBill: (id: string) => void
   setOpenDebt: (d: Debt) => void
@@ -1798,7 +1800,7 @@ export default function ExpertView(p: ExpertViewProps) {
                   {p.poolsThisMonth.map(stats => (
                     <PoolCard key={stats.pool.id} stats={stats} selectedMonth={p.selectedMonth} showReserveBadge={p.reservedSummary.isCurrentMonth}
                       onOpen={() => p.setOpenPool(stats.pool)} onLog={() => p.setLoggingPool(stats.pool)}
-                      onArchive={() => p.handleArchivePool(stats.pool.id)} />
+                      onArchive={() => p.handleArchivePool(stats.pool.id)} onDelete={() => p.setDeletingPool(stats.pool)} />
                   ))}
                 </div>
               )}
@@ -1812,7 +1814,7 @@ export default function ExpertView(p: ExpertViewProps) {
                 </Card>
               )}
 
-              <ArchivedPoolsList pools={p.archivedPools} onRestore={p.handleRestorePool} />
+              <ArchivedPoolsList pools={p.archivedPools} onRestore={p.handleRestorePool} onDelete={p.setDeletingPool} />
             </>
           )}
 

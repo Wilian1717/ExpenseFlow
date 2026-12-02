@@ -12,7 +12,7 @@ import {
   User, Home, Zap, Menu, ChevronLeft, ChevronRight, History, CreditCard,
   MoreVertical, Undo2, Download, SlidersHorizontal, Tv, Eye, EyeOff, Calculator,
   Users, UserPlus, Settings, Bell, LayoutGrid, Lock, LockOpen, CalendarDays,
-  BarChart3, PieChart, ShieldCheck, Gauge, Copy, HandCoins, Sun, Moon, HelpCircle, ArrowDown, ArrowUp, FileText, Tag
+  BarChart3, PieChart, ShieldCheck, Gauge, Copy, HandCoins, Sun, Moon, HelpCircle, ArrowDown, ArrowUp, FileText, Tag, Archive
 } from 'lucide-react'
 
 import {
@@ -543,14 +543,14 @@ function AddExpenseModal({ onClose, onSave, onSaveBatch, pools, pastExpenses, po
 }
 
 // ─── Add Expense: Single | Multiple ──────────────────────────────────────────
-type BatchItem = { title: string; amount: number; category: Category; date: string; poolId: string }
+type BatchItem = { title: string; note: string; amount: number; category: Category; date: string; poolId: string }
 type BatchResult = { ok: boolean; message?: string; warning?: string }
-type BatchRow = { id: string; date: string; title: string; category: Category; amount: string; poolId: string }
+type BatchRow = { id: string; date: string; title: string; note: string; noteOpen?: boolean; category: Category; amount: string; poolId: string }
 
 const ADD_MODE_KEY   = 'ef-add-expense-mode'
 const BATCH_DRAFT_KEY = 'ef-batch-expense-draft'
 const newRowId = () => Math.random().toString(36).slice(2, 10)
-const emptyRow = (date: string): BatchRow => ({ id: newRowId(), date, title: '', category: 'food', amount: '', poolId: '' })
+const emptyRow = (date: string): BatchRow => ({ id: newRowId(), date, title: '', note: '', category: 'food', amount: '', poolId: '' })
 
 function ExpenseModeSwitch({ mode, onChange }: { mode: 'single' | 'multiple'; onChange: (m: 'single' | 'multiple') => void }) {
   return (
@@ -580,7 +580,8 @@ function BatchExpenseEditor({ onClose, onSave, pools, pastExpenses, poolEntries,
       const parsed = raw ? JSON.parse(raw) : null
       if (Array.isArray(parsed) && parsed.length > 0 && parsed.every(r => r && typeof r.id === 'string' && typeof r.date === 'string')) {
         // A linked budget decides the category; drop links to budgets that no longer exist
-        return (parsed as BatchRow[]).map(r => {
+        return (parsed as BatchRow[]).map(raw => {
+          const r = { ...raw, note: raw.note ?? '' }   // drafts saved before notes existed
           if (!r.poolId) return r
           const pool = pools.find(p => p.id === r.poolId)
           return pool ? { ...r, category: pool.category } : { ...r, poolId: '' }
@@ -701,7 +702,7 @@ function BatchExpenseEditor({ onClose, onSave, pools, pastExpenses, poolEntries,
     }
     if (valid.length === 0) return
     setSaving(true)
-    const res = await onSave(valid.map(r => ({ title: r.title.trim(), amount: parseRp(r.amount), category: r.category, date: r.date, poolId: r.poolId })))
+    const res = await onSave(valid.map(r => ({ title: r.title.trim(), note: r.note.trim(), amount: parseRp(r.amount), category: r.category, date: r.date, poolId: r.poolId })))
     setSaving(false)
     if (!res.ok) { setError(res.message ?? 'Could not save. Please try again.'); return }
     try { localStorage.removeItem(BATCH_DRAFT_KEY) } catch { /* ignore */ }
@@ -790,7 +791,7 @@ function BatchExpenseEditor({ onClose, onSave, pools, pastExpenses, poolEntries,
                   <div className="flex items-center gap-3">
                     <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${cfg.bg} ${cfg.text}`}>{cfg.icon}</span>
                     <input ref={el => { descRefs.current[r.id] = el }} value={r.title} list={listId}
-                      placeholder={linked ? `${linked.title} · add a note (optional)` : bad && !r.title.trim() ? 'Add a description' : 'What did you spend on?'}
+                      placeholder={linked ? `${linked.title} · description optional` : bad && !r.title.trim() ? 'Add a description' : 'What did you spend on?'}
                       aria-label={`Row ${idx + 1} description`}
                       onChange={e => onTitle(r, e.target.value)}
                       onKeyDown={e => { if (e.key === 'Backspace' && isEmpty(r) && rows.length > 1) { e.preventDefault(); removeRow(r.id) } }}
@@ -847,6 +848,13 @@ function BatchExpenseEditor({ onClose, onSave, pools, pastExpenses, poolEntries,
                         </select>
                       </label>
                     )}
+                    {/* Note pill: opens an optional note line under the row */}
+                    <button type="button" onClick={() => update(r.id, { noteOpen: !(r.noteOpen || r.note) })}
+                      aria-expanded={!!(r.noteOpen || r.note)}
+                      className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-full text-[11px] font-medium transition-colors ${
+                        r.note.trim() ? 'bg-gray-100 text-gray-800 border border-gray-200' : 'border border-dashed border-gray-300 text-gray-500 hover:border-gray-400'}`}>
+                      {r.note.trim() ? <FileText size={11} /> : <Plus size={11} />} Note
+                    </button>
                     <div className="ml-auto flex items-center">
                       <button type="button" onClick={e => { e.stopPropagation(); duplicateRow(r.id) }} title="Duplicate row"
                         className="w-7 h-7 flex items-center justify-center rounded-full text-gray-400 hover:text-black hover:bg-gray-100 transition-all"><Copy size={12} /></button>
@@ -854,6 +862,16 @@ function BatchExpenseEditor({ onClose, onSave, pools, pastExpenses, poolEntries,
                         className="w-7 h-7 flex items-center justify-center rounded-full text-gray-400 hover:text-red-500 hover:bg-red-50 transition-all"><Trash2 size={12} /></button>
                     </div>
                   </div>
+
+                  {/* Line 3 — optional note */}
+                  {(r.noteOpen || r.note) && (
+                    <div className="mt-2.5 pl-12">
+                      <input value={r.note} autoFocus={!r.note} maxLength={200}
+                        onChange={e => update(r.id, { note: e.target.value })}
+                        placeholder="Add a note (optional)" aria-label={`Row ${idx + 1} note`}
+                        className="w-full h-8 rounded-lg border border-gray-200 bg-white px-2.5 text-xs text-black placeholder:text-gray-400 focus:outline-none focus:border-black transition" />
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -1111,6 +1129,54 @@ function AddGoalModal({ onClose, onSave }: {
 }
 
 // ─── Delete Confirm ───────────────────────────────────────────────────────────
+// ─── Delete Budget Confirm ────────────────────────────────────────────────────
+// Deleting a budget always removes the budget and its log entries. The expenses
+// those logs created are real spending, so they stay unless the user opts in.
+function DeletePoolConfirm({ pool, logCount, loggedTotal, onConfirm, onCancel }: {
+  pool: ExpensePool; logCount: number; loggedTotal: number
+  onConfirm: (alsoExpenses: boolean) => Promise<string | null>
+  onCancel: () => void
+}) {
+  const [alsoExpenses, setAlsoExpenses] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const go = async () => {
+    setBusy(true); setError(null)
+    const err = await onConfirm(alsoExpenses)
+    setBusy(false)
+    if (err) setError(err)
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4" onClick={onCancel}>
+      <div className="bg-white rounded-2xl w-full max-w-sm p-5 shadow-xl animate-slide-up" onClick={e => e.stopPropagation()}>
+        <div className="w-10 h-10 bg-red-50 rounded-full flex items-center justify-center mb-3"><Trash2 size={18} className="text-red-500" /></div>
+        <h2 className="text-base font-semibold text-black">Delete &quot;{pool.title}&quot;?</h2>
+        <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
+          The budget and its {logCount} {logCount === 1 ? 'log' : 'logs'} will be removed for good. This can&apos;t be undone.
+          If you might need it later, archive it instead.
+        </p>
+        {logCount > 0 && (
+          <label className="mt-4 flex items-start gap-2.5 rounded-xl border border-gray-200 px-3 py-2.5 cursor-pointer">
+            <input type="checkbox" checked={alsoExpenses} onChange={e => setAlsoExpenses(e.target.checked)} className="mt-0.5 accent-red-500" />
+            <span className="text-xs text-gray-700 leading-relaxed">
+              Also delete the {logCount} {logCount === 1 ? 'expense' : 'expenses'} logged to it ({fmt(loggedTotal)})
+              <span className="block text-gray-400">Leave unticked to keep them in your Expenses list.</span>
+            </span>
+          </label>
+        )}
+        {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
+        <div className="flex gap-2 mt-5">
+          <button onClick={onCancel} className="flex-1 border border-gray-200 rounded-full py-2.5 text-sm text-gray-600 hover:bg-gray-50 transition">Cancel</button>
+          <button onClick={go} disabled={busy}
+            className="flex-1 bg-red-500 hover:bg-red-600 text-white rounded-full py-2.5 text-sm font-semibold transition-all disabled:opacity-60 flex items-center justify-center gap-2">
+            {busy ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : 'Delete budget'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function DeleteConfirm({ title, onConfirm, onCancel, deleting }: {
   title: string; onConfirm: () => void; onCancel: () => void; deleting: boolean
 }) {
@@ -3401,6 +3467,7 @@ export default function Dashboard() {
   const [localPaidBills, setLocalPaidBills]   = useState<Record<string, string>>({})
   const [expensePools, setExpensePools]       = useState<ExpensePool[]>([])
   const [archivedPools, setArchivedPools]     = useState<ExpensePool[]>([])
+  const [deletingPool, setDeletingPool]       = useState<ExpensePool | null>(null)
   const [poolEntries, setPoolEntries]         = useState<ExpensePoolEntry[]>([])
   const [showAddPool, setShowAddPool]         = useState(false)
   const [loggingPool, setLoggingPool]         = useState<ExpensePool | null>(null)
@@ -3571,15 +3638,15 @@ export default function Dashboard() {
   const handleAddExpensesBatch = async (items: BatchItem[]): Promise<BatchResult> => {
     const { data: ud } = await supabase.auth.getUser(); const user = ud.user
     if (!user) return { ok: false, message: 'You are signed out. Please log in again.' }
-    // Budget-linked rows mirror handleLogPoolEntry: title = budget name, typed text = note.
-    // Unlinked rows keep their typed description as the title.
+    // Description = title (a budget row with no description takes the budget's name,
+    // like + Log). Note = the row's note; budget rows fall back to "Pool: {budget}".
     const { data: inserted, error } = await supabase.from('expenses').insert(items.map(it => {
       const pool = it.poolId ? expensePools.find(p => p.id === it.poolId) : undefined
       return {
-        title: pool ? pool.title : it.title,
+        title: it.title || (pool ? pool.title : ''),
         amount: it.amount,
         category: pool ? pool.category : it.category,   // safety net: the budget decides the category
-        note: pool ? (it.title || `Pool: ${pool.title}`) : '',
+        note: it.note || (pool ? `Pool: ${pool.title}` : ''),
         user_id: user.id, created_at: dateWithCurrentTime(it.date),
       }
     })).select()
@@ -3591,7 +3658,7 @@ export default function Dashboard() {
       const { data: entries, error: e2 } = await supabase.from('expense_pool_entries').insert(links.map(({ it, exp }) => ({
         pool_id: it.poolId, user_id: user.id, amount: it.amount, month: it.date.slice(0, 7),
         // Same timestamp as its expense, so the budget's history shows the date picked in the row (not today)
-        note: it.title, expense_id: exp.id, created_at: exp.created_at,
+        note: it.note, expense_id: exp.id, created_at: exp.created_at,
       }))).select()
       if (e2 || !entries) return { ok: true, warning: `${inserted.length} expenses were saved, but linking ${links.length} of them to budgets failed. You can log those budgets manually.` }
       setPoolEntries(prev => [...(entries as ExpensePoolEntry[]), ...prev])
@@ -3794,6 +3861,31 @@ export default function Dashboard() {
     if (error) return
     const { data: ud } = await supabase.auth.getUser()
     if (ud.user) await fetchPools(ud.user.id)
+  }
+  // Permanently delete a budget. Order matters: delete the budget row first, so if the
+  // database refuses (e.g. no delete permission) nothing else has been touched yet.
+  // Returns an error message, or null on success.
+  const handleDeletePool = async (poolId: string, alsoExpenses: boolean): Promise<string | null> => {
+    const expenseIds = poolEntries.filter(e => e.pool_id === poolId && e.expense_id).map(e => e.expense_id as string)
+    const delPool = () => supabase.from('expense_pools').delete().eq('id', poolId).select('id')
+    let res = await delPool()
+    if (res.error?.code === '23503') {                      // logs still point at it: remove them, then retry
+      await supabase.from('expense_pool_entries').delete().eq('pool_id', poolId)
+      res = await delPool()
+    }
+    if (res.error || !res.data || res.data.length === 0)
+      return "Couldn't delete this budget. Check your connection, or archive it instead."
+    await supabase.from('expense_pool_entries').delete().eq('pool_id', poolId)   // tidy up any left
+    if (alsoExpenses && expenseIds.length > 0) {
+      await supabase.from('expenses').delete().in('id', expenseIds)
+      setExpenses(prev => prev.filter(e => !expenseIds.includes(e.id)))
+    }
+    setExpensePools(prev => prev.filter(p => p.id !== poolId))
+    setArchivedPools(prev => prev.filter(p => p.id !== poolId))
+    setPoolEntries(prev => prev.filter(e => e.pool_id !== poolId))
+    setOpenPool(prev => prev?.id === poolId ? null : prev)
+    setDeletingPool(null)
+    return null
   }
 
   // ── Split bills ────────────────────────────────────────────────────────────
@@ -4464,7 +4556,7 @@ export default function Dashboard() {
           setEditingExpense={setEditingExpense} setDeletingExpense={setDeletingExpense}
           setEditingIncome={setEditingIncome} handleDeleteIncome={handleDeleteIncome}
           setOpenPool={setOpenPool} setLoggingPool={setLoggingPool} handleArchivePool={handleArchivePool}
-          archivedPools={archivedPools} handleRestorePool={handleRestorePool}
+          archivedPools={archivedPools} handleRestorePool={handleRestorePool} setDeletingPool={setDeletingPool}
           setOpenSplitBill={setOpenSplitBill} handleDeleteSplitBill={handleDeleteSplitBill}
           setOpenDebt={setOpenDebt} setLoggingDebt={setLoggingDebt} handleArchiveDebt={handleArchiveDebt}
           setOpenGoal={setOpenGoal}
@@ -5285,7 +5377,8 @@ export default function Dashboard() {
                         <div onClick={e => e.stopPropagation()} className="-mr-1.5 sm:mr-0">
                           <RowMenu items={[
                             { label: 'Details', icon: <History size={13} />, onClick: () => setOpenPool(pool) },
-                            { label: 'Archive', icon: <Trash2 size={13} />, onClick: () => handleArchivePool(pool.id), danger: true },
+                            { label: 'Archive', icon: <Archive size={13} />, onClick: () => handleArchivePool(pool.id) },
+                            { label: 'Delete', icon: <Trash2 size={13} />, onClick: () => setDeletingPool(pool), danger: true },
                           ]} />
                         </div>
                       </div>
@@ -5339,7 +5432,7 @@ export default function Dashboard() {
               </div>
               )
             })()}
-            <ArchivedPoolsList pools={archivedPools} onRestore={handleRestorePool} />
+            <ArchivedPoolsList pools={archivedPools} onRestore={handleRestorePool} onDelete={setDeletingPool} />
             </div>
 
             {/* Splits / Split Bills */}
@@ -5830,6 +5923,11 @@ export default function Dashboard() {
       {showAddPool    && <AddPoolModal    onClose={() => setShowAddPool(false)}   onSave={handleAddPool} />}
       {loggingPool    && (() => { const stats = poolsThisMonth.find(s => s.pool.id === loggingPool.id); return stats ? <LogPoolEntryModal pool={loggingPool} remaining={stats.remaining} onClose={() => setLoggingPool(null)} onSave={(amt, note) => handleLogPoolEntry(loggingPool, amt, note)} /> : null })()}
       {openPool       && (() => { const stats = poolsThisMonth.find(s => s.pool.id === openPool.id); return stats ? <PoolDetailModal stats={stats} selectedMonth={selectedMonth} onClose={() => setOpenPool(null)} onLogEntry={() => {}} onDeleteEntry={handleDeletePoolEntry} onEditPool={(u) => handleEditPool(openPool.id, u)} onArchivePool={() => handleArchivePool(openPool.id)} onOpenLog={() => { setLoggingPool(openPool); setOpenPool(null) }} /> : null })()}
+      {deletingPool && (() => {
+        const logs = poolEntries.filter(e => e.pool_id === deletingPool.id)
+        return <DeletePoolConfirm pool={deletingPool} logCount={logs.length} loggedTotal={logs.reduce((s, e) => s + e.amount, 0)}
+          onConfirm={also => handleDeletePool(deletingPool.id, also)} onCancel={() => setDeletingPool(null)} />
+      })()}
       {showAddSplitBill && <AddSplitBillModal onClose={() => setShowAddSplitBill(false)} onSave={handleAddSplitBill}
         recentNames={Array.from(new Set([...billParticipants].sort((x, y) => y.created_at.localeCompare(x.created_at)).map(p => p.name.trim()).filter(Boolean)))} />}
       {openSplitBill  && (() => { const stats = billsWithStats.find(s => s.bill.id === openSplitBill.id); return stats ? <SplitBillDetailModal stats={stats} onClose={() => setOpenSplitBill(null)} onTogglePaid={handleToggleParticipantPaid} onAddParticipant={(name, share) => handleAddParticipant(openSplitBill.id, name, share)} onDeleteParticipant={handleDeleteParticipant} onEditBill={(u) => handleEditSplitBill(openSplitBill.id, u)} onDeleteBill={() => handleDeleteSplitBill(openSplitBill.id)} /> : null })()}
