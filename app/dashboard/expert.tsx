@@ -22,7 +22,7 @@ import {
   DailySpendData, DowStat, DailyRecords,
   fmtFull, inMonth, daysLeftInMonth, getMonthLabelFull, exportCSV,
   RowMenu, MonthPickerDropdown, SmartInsightsContent, Sparkline, Ring, CatIcon,
-  scrollHorizontally, monthlyEquivalent, SpendingHeatmap, WeekdayBars, HEAT_COLORS, SpendingPaceChart
+  scrollHorizontally, monthlyEquivalent, SpendingHeatmap, WeekdayBars, HEAT_COLORS, SpendingPaceChart, ArchivedPoolsList
 } from './shared'
 
 type Section = 'dashboard' | 'daily' | 'expenses' | 'income' | 'bills' | 'budgets' | 'goals' | 'shared' | 'reports'
@@ -754,6 +754,8 @@ export interface ExpertViewProps {
   setOpenPool: (p: ExpensePool) => void
   setLoggingPool: (p: ExpensePool) => void
   handleArchivePool: (id: string) => void
+  archivedPools: ExpensePool[]
+  handleRestorePool: (id: string) => Promise<void>
   setOpenSplitBill: (b: SplitBill) => void
   handleDeleteSplitBill: (id: string) => void
   setOpenDebt: (d: Debt) => void
@@ -1809,6 +1811,8 @@ export default function ExpertView(p: ExpertViewProps) {
                   <div className="max-w-2xl">{p.reservedPanel}</div>
                 </Card>
               )}
+
+              <ArchivedPoolsList pools={p.archivedPools} onRestore={p.handleRestorePool} />
             </>
           )}
 

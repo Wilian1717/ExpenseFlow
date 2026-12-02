@@ -8,7 +8,8 @@ import ReactDOM from 'react-dom'
 import {
   UtensilsCrossed, Car, ShoppingBag, HeartPulse, User, Home, Zap, Tv,
   PiggyBank, MoreHorizontal, Briefcase, DollarSign, BarChart2, TrendingUp,
-  TrendingDown, Flame, AlertTriangle, MoreVertical, ChevronDown, Calendar, Check, Lightbulb
+  TrendingDown, Flame, AlertTriangle, MoreVertical, ChevronDown, Calendar, Check, Lightbulb,
+  Archive, ArchiveRestore
 } from 'lucide-react'
 
 export type Category = 'food' | 'transport' | 'shopping' | 'health' | 'personal' | 'housing' | 'utilities' | 'entertainment' | 'savings' | 'other'
@@ -979,6 +980,54 @@ export function SpendingPaceChart({ thisSeries, lastSeries, daysInMonth }: {
           </span>
         )}
       </div>
+    </div>
+  )
+}
+
+// ─── Archived budgets: collapsible list with a Restore button ────────────────
+// Archiving only hides a budget (is_archived = true); its history is kept, so it
+// can be brought back with everything intact.
+export function ArchivedPoolsList({ pools, onRestore }: {
+  pools: ExpensePool[]
+  onRestore: (id: string) => Promise<void>
+}) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  if (pools.length === 0) return null
+  return (
+    <div className="mt-3 rounded-2xl border border-dashed border-gray-200">
+      <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open}
+        className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left">
+        <span className="flex items-center gap-2 text-xs font-medium text-gray-500">
+          <Archive size={13} /> Archived budgets
+          <span className="text-[10px] font-semibold bg-gray-100 text-gray-500 rounded-full px-1.5 py-0.5">{pools.length}</span>
+        </span>
+        <ChevronDown size={14} className={`text-gray-400 transition-transform duration-300 ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="px-3 pb-3 flex flex-col gap-1.5 animate-slide-up">
+          <p className="px-1 pb-1 text-[11px] text-gray-400">Restoring brings a budget back with all its history.</p>
+          {pools.map(pool => {
+            const cfg = CATEGORY_CONFIG[pool.category]
+            return (
+              <div key={pool.id} className="flex items-center gap-3 rounded-xl bg-gray-50 px-3 py-2.5">
+                <div className={`w-8 h-8 ${cfg.bg} rounded-lg flex items-center justify-center shrink-0 opacity-70`}><span className={cfg.text}>{cfg.icon}</span></div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-gray-700 truncate">{pool.title}</p>
+                  <p className="text-[11px] text-gray-400 truncate">{fmt(pool.budget_amount)} / month</p>
+                </div>
+                <button type="button" disabled={busy === pool.id}
+                  onClick={async () => { setBusy(pool.id); await onRestore(pool.id); setBusy(null) }}
+                  className="flex items-center gap-1.5 h-8 px-3 rounded-full border border-gray-200 bg-white text-xs font-semibold text-black hover:border-black transition-all shrink-0 disabled:opacity-50">
+                  {busy === pool.id
+                    ? <span className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin" />
+                    : <><ArchiveRestore size={13} /> Restore</>}
+                </button>
+              </div>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

@@ -27,7 +27,7 @@ import {
   getMonthLabelFull, getMonthLabelShort, nextDueDate, localISOString, dateWithCurrentTime,
   exportCSV, scrollHorizontally,
   monthlyEquivalent, pctText, usageTone, savingsTone,
-  RowMenu, MonthPickerDropdown, SmartInsightsCard, Sparkline, Ring, CatIcon,
+  RowMenu, MonthPickerDropdown, SmartInsightsCard, Sparkline, Ring, CatIcon, ArchivedPoolsList,
 } from './shared'
 import ExpertView from './expert'
 
@@ -3400,6 +3400,7 @@ export default function Dashboard() {
   const [payingBillId, setPayingBillId]       = useState<string | null>(null)
   const [localPaidBills, setLocalPaidBills]   = useState<Record<string, string>>({})
   const [expensePools, setExpensePools]       = useState<ExpensePool[]>([])
+  const [archivedPools, setArchivedPools]     = useState<ExpensePool[]>([])
   const [poolEntries, setPoolEntries]         = useState<ExpensePoolEntry[]>([])
   const [showAddPool, setShowAddPool]         = useState(false)
   const [loggingPool, setLoggingPool]         = useState<ExpensePool | null>(null)
@@ -3530,6 +3531,8 @@ export default function Dashboard() {
     setLocalPaidBills(rehydrated)
   }
   const fetchPools = async (uid: string) => {
+    const { data: archived } = await supabase.from('expense_pools').select('*').eq('user_id', uid).eq('is_archived', true).order('created_at', { ascending: false })
+    setArchivedPools(archived || [])
     const { data: pools } = await supabase.from('expense_pools').select('*').eq('user_id', uid).eq('is_archived', false).order('created_at', { ascending: true })
     setExpensePools(pools || [])
     if (pools && pools.length > 0) {
@@ -3778,9 +3781,19 @@ export default function Dashboard() {
     if (error) setExpensePools(prev => prev.map(p => p.id === poolId ? { ...p, is_reserved: !value } : p))
   }
   const handleArchivePool = async (poolId: string) => {
-    await supabase.from('expense_pools').update({ is_archived: true }).eq('id', poolId)
+    const { error } = await supabase.from('expense_pools').update({ is_archived: true }).eq('id', poolId)
+    if (error) return
+    const pool = expensePools.find(p => p.id === poolId)
     setExpensePools(prev => prev.filter(p => p.id !== poolId))
+    if (pool) setArchivedPools(prev => [{ ...pool, is_archived: true }, ...prev])
     setOpenPool(prev => prev?.id === poolId ? null : prev)
+  }
+  // Bring an archived budget back; reload pools so its full history comes with it
+  const handleRestorePool = async (poolId: string) => {
+    const { error } = await supabase.from('expense_pools').update({ is_archived: false }).eq('id', poolId)
+    if (error) return
+    const { data: ud } = await supabase.auth.getUser()
+    if (ud.user) await fetchPools(ud.user.id)
   }
 
   // ── Split bills ────────────────────────────────────────────────────────────
@@ -4451,6 +4464,7 @@ export default function Dashboard() {
           setEditingExpense={setEditingExpense} setDeletingExpense={setDeletingExpense}
           setEditingIncome={setEditingIncome} handleDeleteIncome={handleDeleteIncome}
           setOpenPool={setOpenPool} setLoggingPool={setLoggingPool} handleArchivePool={handleArchivePool}
+          archivedPools={archivedPools} handleRestorePool={handleRestorePool}
           setOpenSplitBill={setOpenSplitBill} handleDeleteSplitBill={handleDeleteSplitBill}
           setOpenDebt={setOpenDebt} setLoggingDebt={setLoggingDebt} handleArchiveDebt={handleArchiveDebt}
           setOpenGoal={setOpenGoal}
@@ -5325,6 +5339,7 @@ export default function Dashboard() {
               </div>
               )
             })()}
+            <ArchivedPoolsList pools={archivedPools} onRestore={handleRestorePool} />
             </div>
 
             {/* Splits / Split Bills */}
