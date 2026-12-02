@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useMemo, useRef, useId } from 'react'
+import { Reorder, useDragControls } from 'framer-motion'
 import { supabase } from '@/lib/supabaseClient'
 import { useRouter } from 'next/navigation'
 import {
@@ -12,7 +13,7 @@ import {
   User, Home, Zap, Menu, ChevronLeft, ChevronRight, History, CreditCard,
   MoreVertical, Undo2, Download, SlidersHorizontal, Tv, Eye, EyeOff, Calculator,
   Users, UserPlus, Settings, Bell, LayoutGrid, Lock, LockOpen, CalendarDays,
-  BarChart3, PieChart, ShieldCheck, Gauge, Copy, HandCoins, Sun, Moon, HelpCircle, ArrowDown, ArrowUp, FileText, Tag, Archive
+  BarChart3, PieChart, ShieldCheck, Gauge, Copy, HandCoins, Sun, Moon, HelpCircle, ArrowDown, ArrowUp, FileText, Tag, Archive, GripVertical, ArrowUpToLine, ArrowDownToLine
 } from 'lucide-react'
 
 import {
@@ -1129,6 +1130,44 @@ function AddGoalModal({ onClose, onSave }: {
 }
 
 // ─── Delete Confirm ───────────────────────────────────────────────────────────
+// ─── Drag-to-reorder wrapper for budget cards ────────────────────────────────
+// Dragging starts only from the grip handle, so tapping a card still opens it and
+// scrolling on phones is never hijacked.
+function DragItem({ id, onDragEnd, children }: {
+  id: string; onDragEnd: () => void
+  children: (handle: React.ReactNode) => React.ReactNode
+}) {
+  const controls = useDragControls()
+  const handle = (
+    <button type="button" aria-label="Drag to reorder" title="Drag to reorder"
+      onPointerDown={e => { e.preventDefault(); controls.start(e) }}
+      onClick={e => e.stopPropagation()}
+      className="-ml-1.5 w-5 h-9 flex items-center justify-center rounded-md text-gray-300 hover:text-gray-500 cursor-grab active:cursor-grabbing touch-none shrink-0">
+      <GripVertical size={15} />
+    </button>
+  )
+  return (
+    <Reorder.Item value={id} as="div" dragListener={false} dragControls={controls} onDragEnd={onDragEnd}
+      whileDrag={{ scale: 1.02, zIndex: 20, boxShadow: '0 18px 40px -16px rgba(0,0,0,0.35)' }}
+      className="relative rounded-2xl">
+      {children(handle)}
+    </Reorder.Item>
+  )
+}
+
+// Saved budget order, used when the database has no `position` column yet
+const POOL_ORDER_KEY = 'ef_pool_order'
+const sortPools = (pools: ExpensePool[]): ExpensePool[] => {
+  const hasPos = pools.some(p => typeof p.position === 'number')
+  let order: string[] = []
+  if (!hasPos) { try { order = JSON.parse(localStorage.getItem(POOL_ORDER_KEY) || '[]') } catch { /* ignore */ } }
+  const rank = (p: ExpensePool) => {
+    if (hasPos) return typeof p.position === 'number' ? p.position : 1e9
+    const i = order.indexOf(p.id); return i === -1 ? 1e9 : i
+  }
+  return [...pools].sort((a, b) => rank(a) - rank(b))   // stable: ties keep creation order
+}
+
 // ─── Delete Budget Confirm ────────────────────────────────────────────────────
 // Deleting a budget always removes the budget and its log entries. The expenses
 // those logs created are real spending, so they stay unless the user opts in.
@@ -3601,7 +3640,7 @@ export default function Dashboard() {
     const { data: archived } = await supabase.from('expense_pools').select('*').eq('user_id', uid).eq('is_archived', true).order('created_at', { ascending: false })
     setArchivedPools(archived || [])
     const { data: pools } = await supabase.from('expense_pools').select('*').eq('user_id', uid).eq('is_archived', false).order('created_at', { ascending: true })
-    setExpensePools(pools || [])
+    setExpensePools(sortPools(pools || []))
     if (pools && pools.length > 0) {
       const { data: entries } = await supabase.from('expense_pool_entries').select('*').eq('user_id', uid).order('created_at', { ascending: false })
       setPoolEntries(entries || [])
@@ -3886,6 +3925,26 @@ export default function Dashboard() {
     setOpenPool(prev => prev?.id === poolId ? null : prev)
     setDeletingPool(null)
     return null
+  }
+
+  // ── Budget order (drag & drop / move up-down) ──
+  // Saved in this browser always, and in the database too once the `position`
+  // column exists (if it doesn't, those updates just fail quietly).
+  const poolsRef = useRef(expensePools)
+  poolsRef.current = expensePools
+  const savePoolOrder = async (ids: string[]) => {
+    try { localStorage.setItem(POOL_ORDER_KEY, JSON.stringify(ids)) } catch { /* ignore */ }
+    const results = await Promise.all(ids.map((id, i) => supabase.from('expense_pools').update({ position: i }).eq('id', id)))
+    if (results.every(r => !r.error)) setExpensePools(prev => prev.map(p => ({ ...p, position: ids.indexOf(p.id) })))
+  }
+  const reorderPools = (ids: string[]) =>
+    setExpensePools(prev => ids.map(id => prev.find(p => p.id === id)).filter((p): p is ExpensePool => !!p))
+  const movePool = (id: string, dir: -1 | 1) => {
+    const ids = poolsRef.current.map(p => p.id)
+    const i = ids.indexOf(id), j = i + dir
+    if (i < 0 || j < 0 || j >= ids.length) return
+    ;[ids[i], ids[j]] = [ids[j], ids[i]]
+    reorderPools(ids); savePoolOrder(ids)
   }
 
   // ── Split bills ────────────────────────────────────────────────────────────
@@ -5344,7 +5403,8 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                {poolsThisMonth.map(({ pool, spent, remaining, pct }) => {
+                <Reorder.Group axis="y" as="div" values={poolsThisMonth.map(s => s.pool.id)} onReorder={reorderPools} className="flex flex-col gap-2.5">
+                {poolsThisMonth.map(({ pool, spent, remaining, pct }, idx) => {
                   const over = spent > pool.budget_amount
                   const cfg  = CATEGORY_CONFIG[pool.category]
                   const usedRaw = pool.budget_amount > 0 ? (spent / pool.budget_amount) * 100 : 0
@@ -5357,10 +5417,13 @@ export default function Dashboard() {
                   const perDay = days !== null && !over ? Math.floor(remaining / (days + 1) / 1000) * 1000 : null
                   const isReserved = pool.is_reserved !== false
                   return (
-                    <div key={pool.id} onClick={() => setOpenPool(pool)}
+                    <DragItem key={pool.id} id={pool.id} onDragEnd={() => savePoolOrder(poolsRef.current.map(p => p.id))}>
+                    {handle => (
+                    <div onClick={() => setOpenPool(pool)}
                       className="rounded-2xl border border-gray-100 bg-white px-4 py-4 hover:border-gray-200 hover:shadow-[0_8px_24px_-14px_rgba(16,24,40,0.18)] transition-all cursor-pointer group">
-                      {/* Top: icon, name + monthly limit, Log, menu */}
+                      {/* Top: grip, icon, name + monthly limit, Log, menu */}
                       <div className="flex items-center gap-3">
+                        {poolsThisMonth.length > 1 && handle}
                         <div className={`w-10 h-10 ${cfg.bg} rounded-xl flex items-center justify-center shrink-0`}>
                           <span className={cfg.text}>{cfg.icon}</span>
                         </div>
@@ -5377,6 +5440,8 @@ export default function Dashboard() {
                         <div onClick={e => e.stopPropagation()} className="-mr-1.5 sm:mr-0">
                           <RowMenu items={[
                             { label: 'Details', icon: <History size={13} />, onClick: () => setOpenPool(pool) },
+                            ...(idx > 0 ? [{ label: 'Move up', icon: <ArrowUpToLine size={13} />, onClick: () => movePool(pool.id, -1) }] : []),
+                            ...(idx < poolsThisMonth.length - 1 ? [{ label: 'Move down', icon: <ArrowDownToLine size={13} />, onClick: () => movePool(pool.id, 1) }] : []),
                             { label: 'Archive', icon: <Archive size={13} />, onClick: () => handleArchivePool(pool.id) },
                             { label: 'Delete', icon: <Trash2 size={13} />, onClick: () => setDeletingPool(pool), danger: true },
                           ]} />
@@ -5427,8 +5492,11 @@ export default function Dashboard() {
                         </div>
                       </>)}
                     </div>
+                    )}
+                    </DragItem>
                   )
                 })}
+                </Reorder.Group>
               </div>
               )
             })()}

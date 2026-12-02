@@ -51,6 +51,7 @@ export interface ExpensePool {
   id: string; user_id: string; title: string; budget_amount: number
   category: Category; note?: string; created_at: string; is_archived: boolean
   is_reserved?: boolean   // counts toward "Reserved" money; undefined = true (column default)
+  position?: number | null // manual order (drag & drop); only present once the column exists
 }
 export interface ExpensePoolEntry {
   id: string; pool_id: string; user_id: string; amount: number
